@@ -29,6 +29,29 @@ export function patchSource(path, source) {
       '    name = addon.game == "FOREVER" and table.concat({UnitName("player")}, " ") or UnitName("player"),',
       'полное имя персонажа Forever');
     text = replaceOnce(text, 'or _G.SkillLineInfo', 'or _G.GetSkillLineInfo', 'API профессий');
+    text = replaceOnce(text, '        itemLink = GetQuestItemLink("choice", i)\n',
+      '        itemLink = GetQuestItemLink("choice", i)\n        if not itemLink then return -1, -1 end\n',
+      'ожидание ссылки на награду');
+    text = replaceOnce(text, `            if itemData then
+                -- Returns nil if item not applicable`, `            if itemData then
+                if not itemData.sellPrice then return -1, -1 end
+                -- Returns nil if item not applicable`, 'ожидание цены сравниваемой награды');
+    text = replaceOnce(text, '                itemSubTypeID = GetItemInfo(itemLink)\n',
+      '                itemSubTypeID = GetItemInfo(itemLink)\n            if not sellPrice then return -1, -1 end\n',
+      'ожидание данных награды в кэше');
+    text = replaceOnce(text,
+      '    local bestSellOption, bestRatioOption, options = evaluateQuestChoices(id, numChoices, GetQuestItemInfo, GetQuestItemLink)\n',
+      `    local bestSellOption, bestRatioOption, options = evaluateQuestChoices(id, numChoices, GetQuestItemInfo, GetQuestItemLink)
+    if not options then
+        addon.questAutoAccept = true
+        return
+    end
+`, 'повтор выбора награды после загрузки данных');
+    text = replaceOnce(text,
+      '    local bestSellOption, bestRatioOption, _ = evaluateQuestChoices(questID, numChoices, nil, GetQuestLogItemLink, GetQuestLogChoiceInfo)\n',
+      `    local bestSellOption, bestRatioOption, options = evaluateQuestChoices(questID, numChoices, nil, GetQuestLogItemLink, GetQuestLogChoiceInfo)
+    if not options then return end
+`, 'ожидание наград в журнале заданий');
     text = replaceOnce(text, 'local trainerUpdate = 0', 'local trainerUpdate = 0\nlocal trainerProcessTime', 'таймер автообучения');
     const start = text.indexOf('local function ProcessSpells(names, rank)\n');
     const end = text.indexOf('local function OnTrainer()\n', start);
@@ -315,6 +338,16 @@ end
     text = replaceOnce(text, '|cff909090/rxp bug||feedback|r - Open Feedback Form\n', '', 'справку без внешней обратной связи');
   }
   if (path === 'UI/V2/Core.lua') {
+    text = replaceOnce(text, 'row.hoverFrame:SetShown(row.rxpQuestLink and textWidth > 0 and textHeight > 0)',
+      'row.hoverFrame:SetShown((row.rxpQuestLink or element.url) and textWidth > 0 and textHeight > 0)',
+      'клики ссылок в текущих шагах');
+    text = replaceOnce(text,
+      '        if row.rxpQuestLink then elementTextOnHyperlinkClick(row, row.rxpQuestLink, row.text:GetText(), button) end',
+      `        if row.element and row.element.url then
+            addon.LinkOnClick(row)
+        elseif row.rxpQuestLink then
+            elementTextOnHyperlinkClick(row, row.rxpQuestLink, row.text:GetText(), button)
+        end`, 'ссылки на видео в текущих шагах');
     text = replaceOnce(text, `        for _, item in ipairs(menu) do
             if item.text == addon.locale.Get("Give Feedback for step") then
                 item.arg1 = this.index
@@ -331,6 +364,14 @@ end
         frame:SetClampedToScreen(true)`, 'видимость блока текущих целей на экране');
   }
   if (path === 'functions.lua') {
+    text = replaceOnce(text, 'local function LinkOnClick(self)', 'function addon.LinkOnClick(self)', 'общий обработчик внешних ссылок');
+    text = replaceOnce(text, 'self:SetScript("OnMouseDown", LinkOnClick)',
+      'self:SetScript("OnMouseDown", addon.LinkOnClick)', 'ссылки в исходном окне шагов');
+    text = replaceOnce(text, 'local box = getglobal(self:GetName() .. "EditBox")',
+      'local box = self.GetEditBox and self:GetEditBox() or self.editBox or getglobal(self:GetName() .. "EditBox")',
+      'поле ссылки в диалоге Forever');
+    text = replaceOnce(text, 'text = L"Press Ctrl+C to copy the URL to your clipboard"',
+      'text = L("Press Ctrl+C to copy the URL, then paste it into your browser.")', 'подсказку открытия внешней ссылки');
     text = replaceOnce(text, '    local event,msg = ...', '    local event,msg,arg2,arg3,arg4,arg5 = ...', 'получателя предмета');
     text = replaceOnce(text, 'if event == "CHAT_MSG_LOOT" and C_Item and C_Item.GetItemInfo then',
       'if event == "CHAT_MSG_LOOT" and C_Item and C_Item.GetItemInfo and arg5 == addon.player.name then',
@@ -559,7 +600,7 @@ export async function build({ source, starterSource = source, output = resolve(p
 ## Notes: WoW Forever leveling guides. Interface follows the client language.
 ## Notes-ruRU: Маршруты прокачки WoW Forever. Интерфейс под язык клиента.
 ## Author: DiscordicXP
-## Version: 0.5.4
+## Version: 0.5.5
 ## Category: Quests
 ## Category-ruRU: Задания
 ## OptionalDeps: Questie
@@ -572,7 +613,7 @@ ${tocEntries.join('\n')}
   await writeFile(resolve(output, 'LICENSE'), await readFile(resolve(source, 'LICENSE')));
   await writeFile(resolve(output, 'NOTICE.txt'), await readFile(resolve(projectRoot, 'NOTICE.txt')));
   const manifest = {
-    addon: 'DiscodicXP', displayName: 'DiscordicXP', version: '0.5.4', interface: 16001, guideUpdates: 1,
+    addon: 'DiscodicXP', displayName: 'DiscordicXP', version: '0.5.5', interface: 16001, guideUpdates: 1,
     engine: 'RestedXP v4.11.23', engineFixes: 'RestedXP v4.11.32', guides: 0,
     starterGuides, starterSource: `RestedXP ${starterVersion}`,
     guideDigest: createHash('sha256').update(guideSource).digest('hex'),

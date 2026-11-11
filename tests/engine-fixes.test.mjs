@@ -17,6 +17,106 @@ async function engineFunction(file, name) {
   return source.slice(...node.range);
 }
 
+async function questRewardVM() {
+  const vm = createVM();
+  vm.run(`
+    addon = {gameVersion = 16001, questTurnIn = {[42] = true}, disabledQuests = {}, settings = {profile = {
+        enableTips = true, enableItemUpgrades = true, enableQuestChoiceAutomation = true,
+        enableQuestChoiceRecommendation = true, enableQuestChoiceGoldRecommendation = true
+    }}}
+    function addon.settings:IsEnabled() return true end
+    function addon.GetStepQuestReward() return rewardOverride or 0 end
+    function addon:SendEvent() end
+    links = {"item:1", "item:2"}
+    prices = {["item:1"] = 10, ["item:2"] = 20}
+    itemQueries, rewardButtons, rewards = 0, 0, {}
+    function GetQuestID() return 42 end
+    function GetNumQuestChoices() return 2 end
+    function GetQuestItemInfo() return "Reward", nil, 1, 1, true end
+    function GetQuestItemLink(kind, index) assert(kind == "choice"); return links[index] end
+    function GetItemInfo(link)
+        assert(type(link) == "string", "GetItemInfo received an unavailable reward link")
+        itemQueries = itemQueries + 1
+        if uncached == link then return end
+        return "Reward", link, 1, 1, 1, "Armor", "Cloth", 1, "INVTYPE_CHEST", nil, prices[link], 4, 1
+    end
+    function GetQuestReward(index) rewards[#rewards + 1] = index end
+    function QuestInfo_GetRewardButton(frame, index)
+        assert(index > 0, "Requested a reward button before the choices were ready")
+        rewardButtons = rewardButtons + 1
+        return {}
+    end
+    QuestInfoFrame = {rewardsFrame = {}}
+    C_QuestLog = {GetInfo = function() return {questID = 42} end}
+    GetNumQuestLogChoices = GetNumQuestChoices
+  `);
+  vm.run('local addon = addon; local GetItemInfo = GetItemInfo;\n' +
+    await engineFunction('DiscodicXP.lua', 'evaluateQuestChoices') + `
+    local questRewardChoiceIcons = {ratio = {}, value = {}}
+    local questLogRewardChoiceIcons = {ratio = {}, value = {}}
+    local function showRewardChoiceIcon() end
+    local GetQuestLogItemLink = GetQuestItemLink
+    local GetQuestLogChoiceInfo = GetQuestItemInfo
+  ` + await engineFunction('DiscodicXP.lua', 'handleQuestComplete') + '\n' +
+    await engineFunction('DiscodicXP.lua', 'addon.DisplayQuestLogRewards') + `
+    completeQuest = handleQuestComplete
+    evaluateRewards = evaluateQuestChoices
+  `);
+  return vm;
+}
+
+test('quest reward automation waits for every link and cached price before selecting the original choice', async () => {
+  const vm = await questRewardVM();
+  try {
+    vm.run(`
+      links[2] = nil
+      completeQuest()
+      assert(#rewards == 0 and rewardButtons == 0 and itemQueries == 1)
+      assert(addon.questAutoAccept, "The existing automation loop will not retry missing reward data")
+      addon.questAutoAccept = false
+      links[2] = "item:2"
+      uncached = "item:2"
+      completeQuest()
+      assert(#rewards == 0 and rewardButtons == 0 and addon.questAutoAccept)
+      addon.questAutoAccept = false
+      uncached = nil
+      completeQuest()
+      assert(#rewards == 1 and rewards[1] == 2, "Selected from a partial list or shifted a choice index")
+      assert(not addon.questAutoAccept and rewardButtons == 1)
+      prices["item:1"], prices["item:2"] = 0, 0
+      completeQuest()
+      assert(rewards[2] == 1, "Zero-price rewards were mistaken for missing item data")
+    `);
+  } finally { vm.close(); }
+});
+
+test('quest log rewards wait for missing links and item upgrade prices without starting quest automation', async () => {
+  const vm = await questRewardVM();
+  try {
+    vm.run(`
+      links[1] = nil
+      addon.DisplayQuestLogRewards(1)
+      assert(rewardButtons == 0 and itemQueries == 0 and not addon.questAutoAccept)
+      links[1] = "item:1"
+      addon.itemUpgrades = {
+          GetItemData = function(self, link) return {sellPrice = prices[link]} end,
+          CompareItemWeight = function() return {} end
+      }
+      prices["item:2"] = nil
+      addon.DisplayQuestLogRewards(1)
+      assert(rewardButtons == 0 and not addon.questAutoAccept)
+      prices["item:2"] = 20
+      local sell, upgrade, options = evaluateRewards(42, 2, GetQuestItemInfo, GetQuestItemLink)
+      assert(sell == 2 and upgrade == -1 and options[2].isUsable)
+      addon.settings.profile.enableQuestRewardAutomation = true
+      rewardOverride = 1
+      links = {}
+      completeQuest()
+      assert(#rewards == 1 and rewards[1] == 1, "An explicit guide reward was changed")
+    `);
+  } finally { vm.close(); }
+});
+
 test('collection counts own loot and ignores another character with the same first name', async () => {
   const source = await readFile(resolve(root, 'DiscodicXP.lua'), 'utf8');
   const ast = luaparse.parse(source, {ranges: true, luaVersion: '5.1'});

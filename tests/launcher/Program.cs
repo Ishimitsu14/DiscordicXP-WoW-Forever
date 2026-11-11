@@ -29,6 +29,12 @@ internal static class Program
         var checks = 0;
         try
         {
+            if (args is ["--addon-update-checks"])
+            {
+                AddonUpdateChecks.Run(testRoot, Check, Throws);
+                Console.WriteLine($"Addon update checks passed: {checks}");
+                return;
+            }
             if (args is ["--guide-server", var guideServer, var guideCredentials, var sourceAddon, var guideAddons])
             {
                 GuideUpdateChecks.RunServer(guideServer, guideCredentials, sourceAddon, guideAddons, Check);
@@ -92,6 +98,7 @@ internal static class Program
             Check(!protectedSecret.Contains(secret) && DeviceSecret.Unprotect(protectedSecret) == secret, "device key uses Windows encryption");
             ProgressChecks.Run(testRoot, Check, Throws);
             GuideUpdateChecks.Run(testRoot, Check, Throws);
+            AddonUpdateChecks.Run(testRoot, Check, Throws);
             LauncherUpdateChecks.Run(testRoot, Check, Throws);
             if (args.Length == 3 && args[0] == "--sync-server")
             {

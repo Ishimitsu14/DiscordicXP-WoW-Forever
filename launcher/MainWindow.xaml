@@ -60,7 +60,7 @@
             <ProgressBar x:Name="Progress" Height="4" Margin="0,16,0,12" Visibility="Collapsed" Foreground="{StaticResource Gold}"/>
             <TextBlock x:Name="StatusLabel" Text="Укажи ключ компьютера и папку AddOns."
                        TextWrapping="Wrap" Foreground="#BDB6AD"/>
-            <TextBlock Text="Перед установкой закрой WoW. Настройки и прогресс персонажей остаются в папке WTF."
+            <TextBlock Text="Аддон можно обновлять при открытом WoW. После обновления выполни /reload. Настройки и прогресс сохраняются."
                        TextWrapping="Wrap" FontSize="12" Foreground="#BDB6AD" Margin="0,16,0,0"/>
             <Border BorderBrush="#494035" BorderThickness="0,1,0,0" Margin="0,26,0,0" Padding="0,22,0,0">
                 <StackPanel>

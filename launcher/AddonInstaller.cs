@@ -59,6 +59,22 @@ public static class AddonInstaller
         return false;
     }
 
+    internal static bool RequiresRestart(string addonsPath, string preparedAddon)
+    {
+        var target = Path.Combine(ValidateAddOns(addonsPath), "DiscodicXP");
+        if (!Directory.Exists(target)) return true;
+        RejectLinks(target);
+        foreach (var file in Directory.EnumerateFiles(preparedAddon, "*", SearchOption.AllDirectories))
+        {
+            var installed = Path.Combine(target, Path.GetRelativePath(preparedAddon, file));
+            if (!File.Exists(installed)) return true;
+            var extension = Path.GetExtension(file).ToLowerInvariant();
+            if (extension is ".lua" or ".xml" or ".toc" or ".json" or ".md" or ".txt" || Path.GetFileName(file) == "LICENSE") continue;
+            if (!File.ReadAllBytes(file).AsSpan().SequenceEqual(File.ReadAllBytes(installed))) return true;
+        }
+        return false;
+    }
+
     public static void Extract(string archivePath, string destination, string expectedVersion)
     {
         using var archive = ZipFile.OpenRead(archivePath);
@@ -94,7 +110,6 @@ public static class AddonInstaller
         using (var manifest = ReadManifest(preparedAddon))
             if (manifest.RootElement.GetProperty("version").GetString() != expectedVersion)
                 throw new InvalidOperationException("Подготовлена другая версия аддона.");
-        if (GameIsRunning()) throw new InvalidOperationException("Закрой WoW перед установкой обновления.");
         var target = Path.Combine(root, "DiscodicXP");
         var stamp = Guid.NewGuid().ToString("N");
         var staging = Path.Combine(root, ".DiscodicXP-stage-" + stamp);
@@ -109,7 +124,6 @@ public static class AddonInstaller
         {
             CopyDirectory(preparedAddon, staging);
             GuideFiles.Preserve(target, staging);
-            if (GameIsRunning()) throw new InvalidOperationException("WoW запущен. Закрой игру и повтори установку.");
             if (Directory.Exists(target)) Directory.Move(target, backup);
             try { Directory.Move(staging, target); }
             catch

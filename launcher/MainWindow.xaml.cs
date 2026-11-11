@@ -274,10 +274,9 @@ public partial class MainWindow : Window
             }
             if (!install)
             {
-                StatusLabel.Text = "Обновление доступно. Закрой WoW и нажми «Обновить аддон».";
+                StatusLabel.Text = "Обновление доступно. Нажми «Обновить аддон», затем выполни /reload в игре.";
                 return;
             }
-            if (AddonInstaller.GameIsRunning()) throw new InvalidOperationException("Закрой WoW перед установкой обновления.");
             temporary = Path.Combine(Path.GetTempPath(), "DiscodicXP-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temporary);
             var archive = Path.Combine(temporary, "addon.zip");
@@ -287,13 +286,18 @@ public partial class MainWindow : Window
             await client.Download(info, archive, new Progress<int>(value => Progress.Value = value), cancellation.Token);
             StatusLabel.Text = "Проверяю и устанавливаю файлы…";
             Progress.IsIndeterminate = true;
-            var backup = await Task.Run(() =>
+            var result = await Task.Run(() =>
             {
                 AddonInstaller.Extract(archive, extracted, info.Version);
-                return AddonInstaller.Install(path, Path.Combine(extracted, "DiscodicXP"), info.Version);
+                var prepared = Path.Combine(extracted, "DiscodicXP");
+                var requiresRestart = AddonInstaller.RequiresRestart(path, prepared);
+                var backup = AddonInstaller.Install(path, prepared, info.Version);
+                return (Backup: backup, RequiresRestart: requiresRestart);
             });
             ShowInstalled();
-            StatusLabel.Text = backup.Length == 0 ? "Готово. Можно запускать WoW." : $"Готово. Можно запускать WoW. Предыдущая версия: {backup}";
+            var message = result.RequiresRestart ? "Готово. Для применения новых файлов или ресурсов перезапусти WoW."
+                : "Аддон обновлён. Выполни /reload в игре или запусти WoW.";
+            StatusLabel.Text = result.Backup.Length == 0 ? message : $"{message} Предыдущая версия: {result.Backup}";
         }
         catch (Exception error) { ShowError(error); }
         finally
